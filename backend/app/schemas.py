@@ -1,4 +1,5 @@
 import uuid
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 
@@ -53,12 +54,16 @@ class AdjustmentCreate(_In):
     kind: Literal["add", "remove", "set_count", "set_rate"]
     quantity: int | None = Field(None, ge=0, le=10_000_000)
     new_rate: Decimal | None = Field(None, gt=0, max_digits=10, decimal_places=2)
+    unit_cost: Decimal | None = Field(None, ge=0, max_digits=10, decimal_places=2)
+    stock_update_date: date | None = None
+    request_id: uuid.UUID | None = None
     reason: str = Field(min_length=3, max_length=200)
 
 
 class StockCsvImportIn(_In):
     csv_content: str
     mode: Literal["set_count", "add_stock"] = "set_count"
+    stock_update_date: date
     reason: str = Field("CSV Bulk Stock Update", min_length=1, max_length=200)
 
 

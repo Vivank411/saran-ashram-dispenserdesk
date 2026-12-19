@@ -5,7 +5,7 @@ import AdjustmentModal from "../components/AdjustmentModal";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toasts";
 import { Dot, Field, Modal, PageHeader, Panel, SourceBadge, Table, Tabs } from "../components/ui";
-import { fmtDateTime, KIND_LABELS, money } from "../lib/format";
+import { fmtDate, fmtDateTime, KIND_LABELS, money } from "../lib/format";
 import { useAction, useGet, useStatus } from "../lib/hooks";
 
 function describe(a: Adjustment) {
@@ -59,9 +59,17 @@ export default function ApprovalsPage() {
           head={<><th>Request</th><th>Medicine</th><th>Change</th><th>Reason</th><th>Requested by</th><th>Status</th><th /></>}>
           {items.map((a) => (
             <tr key={a.id}>
-              <td><div className="font-semibold text-ink">{a.request_no}</div><div className="text-xs text-muted">{fmtDateTime(a.requested_at)}</div></td>
+              <td>
+                <div className="font-semibold text-ink">{a.request_no}</div>
+                <div className="text-xs text-muted">Date: {fmtDate(a.stock_update_date || a.requested_at)}</div>
+                <div className="text-[11px] text-muted">Logged: {fmtDateTime(a.requested_at)}</div>
+              </td>
               <td><div className="font-medium text-ink">{a.medicine_name}</div><div className="text-xs text-muted">Stock then: {a.stock_at_request}</div></td>
-              <td><div className="font-semibold text-ink tnum">{describe(a)}</div><div className="text-xs text-muted">{KIND_LABELS[a.kind]}</div></td>
+              <td>
+                <div className="font-semibold text-ink tnum">{describe(a)}</div>
+                <div className="text-xs text-muted">{KIND_LABELS[a.kind]}</div>
+                {a.unit_cost && <div className="text-xs text-muted">Rate: {money(a.unit_cost)}/unit</div>}
+              </td>
               <td className="max-w-[260px] whitespace-normal">{a.reason}</td>
               <td>{a.requested_by_name}<div className="text-xs text-muted">{a.channel === "remote" ? "Remote" : "Hospital"}</div></td>
               <td><StatusBadge a={a} />{a.decided_by_name && a.status !== "pending" && <div className="mt-1 text-xs text-muted">{a.decided_by_name} · {fmtDateTime(a.decided_at)}</div>}</td>
@@ -86,6 +94,8 @@ export default function ApprovalsPage() {
           <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 rounded-lg border border-line bg-slate-50 px-4 py-3 text-[13px]">
             <dt className="text-muted">Medicine</dt><dd className="font-semibold text-ink">{deciding.a.medicine_name}</dd>
             <dt className="text-muted">Change</dt><dd className="font-semibold text-ink">{describe(deciding.a)}</dd>
+            <dt className="text-muted">Stock Update Date</dt><dd className="font-semibold text-ink">{fmtDate(deciding.a.stock_update_date || deciding.a.requested_at)}</dd>
+            {deciding.a.unit_cost && <><dt className="text-muted">Purchase Rate</dt><dd className="text-ink-soft">{money(deciding.a.unit_cost)} / unit</dd></>}
             <dt className="text-muted">Requested by</dt><dd className="text-ink-soft">{deciding.a.requested_by_name}</dd>
             <dt className="text-muted">Reason</dt><dd className="text-ink-soft">{deciding.a.reason}</dd>
           </dl>

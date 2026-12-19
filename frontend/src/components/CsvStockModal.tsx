@@ -26,6 +26,7 @@ export default function CsvStockModal({
   const [csvText, setCsvText] = useState("");
   const [fileName, setFileName] = useState("");
   const [mode, setMode] = useState<"set_count" | "add_stock">("set_count");
+  const [stockUpdateDate, setStockUpdateDate] = useState("");
   const [reason, setReason] = useState("CSV physical stock update");
   const [preview, setPreview] = useState<CsvRowPreview[]>([]);
   const [rowCount, setRowCount] = useState(0);
@@ -102,6 +103,10 @@ export default function CsvStockModal({
       toast("Please select a CSV file first", "warn");
       return;
     }
+    if (!stockUpdateDate) {
+      toast("Please select the Stock Update Date.", "error");
+      return;
+    }
     setIsSubmitting(true);
     try {
       const res = await api.post<{
@@ -112,6 +117,7 @@ export default function CsvStockModal({
       }>("/medicines/import-csv", {
         csv_content: csvText,
         mode,
+        stock_update_date: stockUpdateDate,
         reason: reason.trim() || "CSV Stock Update",
       });
 
@@ -148,7 +154,7 @@ export default function CsvStockModal({
           <button
             className="btn btn-primary"
             onClick={handleSubmit}
-            disabled={isSubmitting || !csvText.trim()}
+            disabled={isSubmitting || !csvText.trim() || !stockUpdateDate}
           >
             <Icon name="upload" className="h-4 w-4" />
             {isSubmitting ? "Importing..." : `Apply CSV (${rowCount} items)`}
@@ -172,7 +178,7 @@ export default function CsvStockModal({
           </button>
         </div>
 
-        {/* Update Mode */}
+        {/* Update Mode & Date */}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Stock Update Mode">
             <select
@@ -181,18 +187,27 @@ export default function CsvStockModal({
               onChange={(e) => setMode(e.target.value as "set_count" | "add_stock")}
             >
               <option value="set_count">Set Count (Physical count correction)</option>
-              <option value="add_stock">Add Stock (Receive shipment/receipt)</option>
+              <option value="add_stock">Add Stock (Purchase / receipt)</option>
             </select>
           </Field>
-          <Field label="Reason / Reference">
+          <Field label="Stock Update Date *" hint="Actual date of receipt or stock count.">
             <input
-              className="input"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Audit Count Nov 2026, Invoice #1234"
+              className={`input ${!stockUpdateDate ? "border-amber-400" : ""}`}
+              type="date"
+              required
+              value={stockUpdateDate}
+              onChange={(e) => setStockUpdateDate(e.target.value)}
             />
           </Field>
         </div>
+        <Field label="Reason / Reference">
+          <input
+            className="input"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="e.g. Audit Count Nov 2026, Invoice #1234"
+          />
+        </Field>
 
         {/* File Picker */}
         <Field label="Select CSV File">

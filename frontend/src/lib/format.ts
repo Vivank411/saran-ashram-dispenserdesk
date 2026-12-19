@@ -1,3 +1,5 @@
+import { api } from "../api/client";
+
 export const money = (v: string | number | null | undefined) =>
   "₹" + Number(v || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -25,10 +27,29 @@ export const todayISO = () => {
 };
 
 export const KIND_LABELS: Record<string, string> = {
-  add: "Add stock (receipt)", remove: "Remove stock (expiry/damage)", set_count: "Physical count correction", set_rate: "Change selling rate",
-  bill_issue: "Bill issue", bill_reversal: "Bill reversal", receipt: "Stock receipt", write_off: "Write-off",
-  count_correction: "Count correction", rate_change: "Rate change", opening: "Opening balance",
+  add: "Purchase / Receipt (add stock)", remove: "Remove stock (expiry/damage)", set_count: "Physical count correction", set_rate: "Change selling rate",
+  bill_issue: "Sale (bill issue)", bill_reversal: "Reversal (bill reversed)", receipt: "Purchase / Receipt", write_off: "Adjustment (write-off)",
+  count_correction: "Adjustment (count correction)", rate_change: "Rate change", opening: "Opening stock",
 };
+
+export async function downloadReport(params: Record<string, string | number | undefined>, fallbackName: string) {
+  const clean: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== "") clean[k] = v;
+  }
+  const res = await api.get("/reports/export", { params: clean, responseType: "blob" });
+  const disposition = String(res.headers?.["content-disposition"] || "");
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] || fallbackName;
+  const blobUrl = window.URL.createObjectURL(new Blob([res.data], { type: res.headers?.["content-type"] || "application/octet-stream" }));
+  const link = document.createElement("a");
+  link.href = blobUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1500);
+}
 
 export function downloadCSV(rows: (string | number)[][], name: string) {
   const csv = rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");

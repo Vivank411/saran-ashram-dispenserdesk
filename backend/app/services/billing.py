@@ -43,9 +43,6 @@ def create_bill(db: Session, settings: Settings, actor: Actor, data: BillCreate)
             raise AppError("NOT_FOUND", f"Medicine {med_id} was not found.", 404)
         if m.rate <= 0:
             raise AppError("NO_RATE", f"No valid selling rate is set for {m.name}. An approved rate change is required.", 409)
-        if m.stock < qty:
-            raise AppError("INSUFFICIENT_STOCK", f"Insufficient stock for {m.name}: requested {qty}, available {m.stock}.", 409,
-                           medicine_id=m.id, available=m.stock)
 
     now = utcnow()
     today = local_today(settings.timezone)
@@ -55,17 +52,21 @@ def create_bill(db: Session, settings: Settings, actor: Actor, data: BillCreate)
                 total=Decimal("0"), operator_id=actor.user_id, operator_name=actor.name, terminal=actor.terminal,
                 channel=actor.channel, created_offline=actor.offline, created_at=now)
     stock, movements = [], []
-    # 2-3. deduct and record
+    # 2-3. deduct and record (negative balances are allowed and preserved)
     for line_no, item in enumerate(data.items, start=1):
         m = meds[item.medicine_id]
         base = m.version
+        prev_stock = m.stock
         m.stock -= item.qty
         m.version += 1
         m.updated_at = now
+        line_amount = (m.rate * item.qty).quantize(CENT)
         bill.items.append(BillItem(line_no=line_no, medicine_id=m.id, medicine_name=m.name, unit=m.unit, qty=item.qty,
-                                   rate=m.rate, amount=(m.rate * item.qty).quantize(CENT)))
+                                   rate=m.rate, amount=line_amount))
         mv = InventoryMovement(id=uuid.uuid4(), medicine_id=m.id, medicine_name=m.name, kind="bill_issue",
-                               qty_change=-item.qty, balance_after=m.stock, reference=bill_no, user_name=actor.name,
+                               qty_change=-item.qty, previous_balance=prev_stock, balance_after=m.stock,
+                               unit_cost=m.rate, total_value=line_amount, transaction_date=today,
+                               source_id=str(bill.id), reference=bill_no, user_name=actor.name,
                                terminal=actor.terminal, created_at=now)
         db.add(mv)
         movements.append(mv)
@@ -98,6 +99,7 @@ def reverse_bill(db: Session, settings: Settings, actor: Actor, bill_id: uuid.UU
         raise AppError("ALREADY_REVERSED", f"{bill.bill_no} has already been reversed.", 409)
     meds = _lock_medicines(db, {i.medicine_id for i in bill.items})
     now = utcnow()
+    today = local_today(settings.timezone)
     ref = "REV-" + bill.bill_no.removeprefix("BILL-")
     stock, movements = [], []
     for item in bill.items:
@@ -105,11 +107,14 @@ def reverse_bill(db: Session, settings: Settings, actor: Actor, bill_id: uuid.UU
         if not m:
             raise AppError("NOT_FOUND", f"Medicine {item.medicine_name} no longer exists.", 409)
         base = m.version
+        prev_stock = m.stock
         m.stock += item.qty
         m.version += 1
         m.updated_at = now
         mv = InventoryMovement(id=uuid.uuid4(), medicine_id=m.id, medicine_name=m.name, kind="bill_reversal",
-                               qty_change=item.qty, balance_after=m.stock, reference=ref, user_name=actor.name,
+                               qty_change=item.qty, previous_balance=prev_stock, balance_after=m.stock,
+                               unit_cost=item.rate, total_value=item.amount, transaction_date=today,
+                               source_id=str(bill.id), reference=ref, user_name=actor.name,
                                terminal=actor.terminal, note=reason[:200], created_at=now)
         db.add(mv)
         movements.append(mv)

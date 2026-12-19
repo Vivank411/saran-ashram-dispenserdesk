@@ -20,7 +20,7 @@ from .models import InventoryMovement, Medicine, User
 from .security import hash_password, validate_password_policy
 from .serializers import medicine_dict
 from .store import audit, enqueue, ensure_defaults
-from .util import AppError, utcnow
+from .util import AppError, local_today, utcnow
 
 DEMO_NAMESPACE = uuid.UUID("6f1c2d40-5a1b-4c7e-9d3a-2b8e7f0a1c55")
 DEMO_USERS = [
@@ -69,8 +69,13 @@ def seed_stock(settings: Settings, path: str) -> int:
                 m = Medicine(id=code, name=row["name"].upper(), unit=row.get("unit", ""), stock=stock, rate=rate,
                              cost=cost, mrp=mrp, company=company, is_active=True, version=1, updated_at=now)
                 db.add(m)
+                today = local_today(settings.timezone)
                 db.add(InventoryMovement(id=uuid.uuid4(), medicine_id=code, medicine_name=m.name, kind="opening",
-                                         qty_change=stock, balance_after=stock, reference="OPENING", user_name="System",
+                                         qty_change=stock, previous_balance=0, balance_after=stock,
+                                         unit_cost=cost if cost > 0 else None,
+                                         total_value=(cost * abs(stock)).quantize(Decimal("0.01")) if cost > 0 else None,
+                                         transaction_date=today, source_id="OPENING",
+                                         reference="OPENING", user_name="System",
                                          terminal="-", note=f"Imported from {os.path.basename(path)}", created_at=now))
             else:  # reference data refresh only — quantities and selling rates change through approvals
                 m.name, m.unit = row["name"].upper(), row.get("unit", m.unit)

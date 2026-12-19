@@ -6,6 +6,7 @@ Writes run on the hospital; on the cloud they are forwarded to the hospital or r
 import csv
 import io
 import uuid
+from datetime import date
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import or_, select
@@ -126,11 +127,19 @@ def import_medicines_csv(body: StockCsvImportIn, request: Request, actor: Actor 
 
 
 @router.get("/movements")
-def movements(request: Request, q: str = "", medicine_id: int | None = None, limit: int = Query(300, le=1000),
+def movements(request: Request, q: str = "", medicine_id: int | None = None,
+              start: date | None = None, end: date | None = None, kind: str | None = None,
+              limit: int = Query(300, le=1000),
               _: Actor = Depends(require("stock.view")), db: Session = Depends(get_db)):
-    stmt = select(InventoryMovement).order_by(InventoryMovement.created_at.desc())
+    stmt = select(InventoryMovement).order_by(InventoryMovement.transaction_date.desc(), InventoryMovement.created_at.desc())
     if medicine_id is not None:
         stmt = stmt.where(InventoryMovement.medicine_id == medicine_id)
+    if start is not None:
+        stmt = stmt.where(InventoryMovement.transaction_date >= start)
+    if end is not None:
+        stmt = stmt.where(InventoryMovement.transaction_date <= end)
+    if kind:
+        stmt = stmt.where(InventoryMovement.kind == kind)
     if q:
         like = f"%{q}%"
         stmt = stmt.where(or_(InventoryMovement.medicine_name.ilike(like), InventoryMovement.reference.ilike(like)))

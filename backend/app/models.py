@@ -126,12 +126,18 @@ class BillItem(Base):
 
 class InventoryMovement(Base):
     __tablename__ = "inventory_movements"
+    __table_args__ = (Index("ix_inventory_movements_med_txn_date", "medicine_id", "transaction_date"),)
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     medicine_id: Mapped[int] = mapped_column(Integer, index=True)
     medicine_name: Mapped[str] = mapped_column(String(120))
     kind: Mapped[str] = mapped_column(String(20))
     qty_change: Mapped[int] = mapped_column(Integer)
+    previous_balance: Mapped[int | None] = mapped_column(Integer)
     balance_after: Mapped[int] = mapped_column(Integer)
+    unit_cost: Mapped[Decimal | None] = mapped_column(Money)
+    total_value: Mapped[Decimal | None] = mapped_column(Money)
+    transaction_date: Mapped[date | None] = mapped_column(Date, index=True)
+    source_id: Mapped[str | None] = mapped_column(String(64))
     reference: Mapped[str] = mapped_column(String(40))
     user_name: Mapped[str] = mapped_column(String(120))
     terminal: Mapped[str] = mapped_column(String(30))
@@ -143,11 +149,14 @@ class AdjustmentRequest(Base):
     __tablename__ = "adjustment_requests"
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     request_no: Mapped[str] = mapped_column(String(20), unique=True)
+    request_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, unique=True)
     medicine_id: Mapped[int] = mapped_column(Integer)
     medicine_name: Mapped[str] = mapped_column(String(120))
     kind: Mapped[str] = mapped_column(String(12))
     quantity: Mapped[int | None] = mapped_column(Integer)
     new_rate: Mapped[Decimal | None] = mapped_column(Money)
+    unit_cost: Mapped[Decimal | None] = mapped_column(Money)
+    stock_update_date: Mapped[date | None] = mapped_column(Date, index=True)
     reason: Mapped[str] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(10), index=True, default="pending")
     requested_by_id: Mapped[uuid.UUID] = mapped_column(Uuid)

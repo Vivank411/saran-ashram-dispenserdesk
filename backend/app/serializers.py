@@ -24,15 +24,35 @@ def bill_dict(b: Bill) -> dict:
 
 
 def movement_dict(m: InventoryMovement) -> dict:
-    return {"id": str(m.id), "medicine_id": m.medicine_id, "medicine_name": m.medicine_name, "kind": m.kind,
-            "qty_change": m.qty_change, "balance_after": m.balance_after, "reference": m.reference,
-            "user_name": m.user_name, "terminal": m.terminal, "note": m.note, "created_at": iso(m.created_at)}
+    return {
+        "id": str(m.id),
+        "medicine_id": m.medicine_id,
+        "medicine_name": m.medicine_name,
+        "kind": m.kind,
+        "qty_change": m.qty_change,
+        "previous_balance": m.previous_balance if m.previous_balance is not None else (m.balance_after - m.qty_change),
+        "balance_after": m.balance_after,
+        "unit_cost": str(m.unit_cost) if m.unit_cost is not None else None,
+        "total_value": str(m.total_value) if m.total_value is not None else None,
+        "transaction_date": m.transaction_date.isoformat() if m.transaction_date else (m.created_at.date().isoformat() if m.created_at else None),
+        "source_id": m.source_id,
+        "reference": m.reference,
+        "user_name": m.user_name,
+        "terminal": m.terminal,
+        "note": m.note,
+        "created_at": iso(m.created_at),
+    }
 
 
 def adjustment_dict(a: AdjustmentRequest) -> dict:
     return {
-        "id": str(a.id), "request_no": a.request_no, "medicine_id": a.medicine_id, "medicine_name": a.medicine_name,
-        "kind": a.kind, "quantity": a.quantity, "new_rate": str(a.new_rate) if a.new_rate is not None else None,
+        "id": str(a.id), "request_no": a.request_no,
+        "request_id": str(a.request_id) if a.request_id else None,
+        "medicine_id": a.medicine_id, "medicine_name": a.medicine_name,
+        "kind": a.kind, "quantity": a.quantity,
+        "new_rate": str(a.new_rate) if a.new_rate is not None else None,
+        "unit_cost": str(a.unit_cost) if a.unit_cost is not None else None,
+        "stock_update_date": a.stock_update_date.isoformat() if a.stock_update_date else None,
         "reason": a.reason, "status": a.status, "requested_by_id": str(a.requested_by_id),
         "requested_by_name": a.requested_by_name, "requested_at": iso(a.requested_at),
         "stock_at_request": a.stock_at_request, "rate_at_request": str(a.rate_at_request),

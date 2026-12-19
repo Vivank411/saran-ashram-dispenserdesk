@@ -72,9 +72,10 @@ def test_refresh_rotation_and_revocation(env):
 
 def test_12_approval_workflow(env):
     biller = env.login_hospital("biller")
-    body = {"medicine_id": PARACETAMOL, "kind": "add", "quantity": 100, "reason": "Purchase invoice 42"}
+    body = {"medicine_id": PARACETAMOL, "kind": "add", "quantity": 100, "stock_update_date": "2026-12-10", "reason": "Purchase invoice 42"}
     req = biller.post("/api/adjustments", json=body).json()
     assert req["status"] == "pending"  # biller can manage inventory, but only with Admin permission
+    assert req["stock_update_date"] == "2026-12-10"
     assert biller.post(f"/api/adjustments/{req['id']}/decide", json={"approve": True}).status_code == 403
     with env.hdb() as h:
         assert h.get(Medicine, PARACETAMOL).stock == 5793  # nothing changes before approval
@@ -85,7 +86,7 @@ def test_12_approval_workflow(env):
         assert h.get(Medicine, PARACETAMOL).stock == 5893
     # Admin can do everything: an Admin change applies immediately (still recorded and audited)
     direct = admin.post("/api/adjustments", json={"medicine_id": PARACETAMOL, "kind": "remove", "quantity": 5,
-                                                  "reason": "Damaged strip"}).json()
+                                                  "stock_update_date": "2026-12-11", "reason": "Damaged strip"}).json()
     assert direct["status"] == "approved" and direct["decided_by_name"] == "Hospital Administrator"
     with env.hdb() as h:
         assert h.get(Medicine, PARACETAMOL).stock == 5888

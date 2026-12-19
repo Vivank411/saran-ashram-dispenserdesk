@@ -8,7 +8,7 @@ import CsvStockModal from "../components/CsvStockModal";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toasts";
 import { Notice, PageHeader, Panel, SearchInput, SourceBadge, Stat, StockPill, Table, Tabs } from "../components/ui";
-import { fmtDateTime, KIND_LABELS, money } from "../lib/format";
+import { fmtDate, fmtDateTime, KIND_LABELS, money } from "../lib/format";
 import { useGet, useStatus } from "../lib/hooks";
 
 type Filter = "all" | "low" | "out";
@@ -126,15 +126,23 @@ export default function StockPage() {
             ))}
           </Table>
         ) : (
-          <Table colSpan={8} empty="No stock movements yet." maxHeight="calc(100vh - 320px)"
-            head={<><th>Time</th><th>Medicine</th><th>Movement</th><th className="num">Change</th><th className="num">Balance</th><th>Reference</th><th>By</th><th>Counter</th></>}>
+          <Table colSpan={9} empty="No stock movements yet." maxHeight="calc(100vh - 320px)"
+            head={<><th>Update Date</th><th>Medicine</th><th>Movement</th><th className="num">Prev</th><th className="num">Change</th><th className="num">Balance</th><th>Reference</th><th>By</th><th>Counter</th></>}>
             {ledger.data?.items.map((m) => (
               <tr key={m.id}>
-                <td>{fmtDateTime(m.created_at)}</td>
+                <td>
+                  <div className="font-medium text-ink">{fmtDate(m.transaction_date || m.created_at)}</div>
+                  <div className="text-[11px] text-muted">{fmtDateTime(m.created_at)}</div>
+                </td>
                 <td className="font-semibold text-ink">{m.medicine_name}</td>
-                <td>{KIND_LABELS[m.kind] ?? m.kind}{m.note && <div className="text-xs text-muted">{m.note}</div>}</td>
+                <td>
+                  {KIND_LABELS[m.kind] ?? m.kind}
+                  {m.unit_cost && <div className="text-xs text-muted">Rate: {money(m.unit_cost)}</div>}
+                  {m.note && <div className="text-xs text-muted">{m.note}</div>}
+                </td>
+                <td className="num text-muted">{m.previous_balance}</td>
                 <td className={`num font-semibold ${m.qty_change < 0 ? "text-danger" : m.qty_change > 0 ? "text-good" : ""}`}>{m.qty_change > 0 ? "+" : ""}{m.qty_change}</td>
-                <td className="num">{m.balance_after}</td>
+                <td className={`num font-semibold ${m.balance_after < 0 ? "text-danger" : "text-ink"}`}>{m.balance_after}</td>
                 <td className="font-mono text-xs">{m.reference}</td>
                 <td>{m.user_name}</td>
                 <td>{m.terminal}</td>

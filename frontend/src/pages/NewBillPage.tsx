@@ -14,7 +14,7 @@ import { printReceipt } from "../lib/receipt";
 /**
  * Multi-bill counter. Each open bill (draft) stores only medicine ids + quantities; names, rates and stock are always
  * read from the live inventory, so a draft never bills at an outdated price. Quantities in other open bills are
- * shown as reserved so the biller does not promise the same units twice. The server re-checks stock on confirm.
+ * shown as reserved for awareness. Billing continues even when stock is zero or negative (balances go negative).
  */
 interface DraftLine { medicineId: number; qty: number }
 interface Draft { id: string; no: number; customer: string; patientRef: string; payment: string; requestId: string; lines: DraftLine[] }
@@ -64,10 +64,12 @@ export default function NewBillPage() {
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
-    const billable = (m: Medicine) => m.stock > 0 && Number(m.rate) > 0;
+    const hasRate = (m: Medicine) => Number(m.rate) > 0;
+    const inStock = (m: Medicine) => m.stock > 0 && hasRate(m);
     return (meds.data?.items ?? [])
       .filter((m) => m.name.toLowerCase().includes(q) || String(m.code) === q)
-      .sort((a, b) => Number(billable(b)) - Number(billable(a))
+      .sort((a, b) => Number(hasRate(b)) - Number(hasRate(a))
+        || Number(inStock(b)) - Number(inStock(a))
         || Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q))
         || a.name.localeCompare(b.name))
       .slice(0, 10);
@@ -122,8 +124,6 @@ export default function NewBillPage() {
 
   function add(m: Medicine) {
     if (Number(m.rate) <= 0) return toast(`No selling rate is set for ${m.name}. Request a rate change first.`, "error");
-    const free = available(m) - (draft.lines.find((l) => l.medicineId === m.id)?.qty ?? 0);
-    if (free <= 0) return toast(m.stock <= 0 ? `${m.name} is out of stock.` : `All ${m.stock} units of ${m.name} are already in other open bills.`, "error");
     patch(draft.id, (d) => {
       const i = d.lines.findIndex((l) => l.medicineId === m.id);
       return { lines: i >= 0 ? d.lines.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l)) : [...d.lines, { medicineId: m.id, qty: 1 }] };
@@ -132,29 +132,40 @@ export default function NewBillPage() {
     searchRef.current?.focus();
   }
 
-  function setQty(medId: number, value: number) {
-    const m = byId.get(medId);
-    let qty = Number.isFinite(value) && value >= 1 ? Math.floor(value) : 1;
-    if (m) {
-      const max = Math.max(1, available(m));
-      if (qty > max) { toast(`Only ${Math.max(0, available(m))} ${m.unit} of ${m.name} available for this bill.`, "error"); qty = max; }
-    }
+  function setQty(medId: number, raw: string | number) {
+    const num = typeof raw === "number" ? raw : Number(raw);
+    let qty = Number.isFinite(num) ? Math.floor(num) : 0;
+    if (qty < 0) qty = 0;
+    if (qty > 100_000) qty = 100_000;
     patch(draft.id, (d) => ({ lines: d.lines.map((l) => (l.medicineId === medId ? { ...l, qty } : l)) }));
   }
 
-  // Live check of every line against current inventory.
-  const lineIssue = (l: DraftLine, d: Draft): string | null => {
+  // Live advisory / validation check of every line against current inventory.
+  const lineIssue = (l: DraftLine, d: Draft): { text: string; blocking: boolean } | null => {
     const m = byId.get(l.medicineId);
     if (!meds.data) return null;
-    if (!m) return "No longer in the stock register";
-    if (Number(m.rate) <= 0) return "No selling rate set";
-    if (l.qty > m.stock) return `Only ${m.stock} left in stock`;
-    if (l.qty > available(m, d.id)) return `${reservedElsewhere(m.id, d.id)} also held in other open bills`;
+    if (!m) return { text: "No longer in the stock register", blocking: true };
+    if (Number(m.rate) <= 0) return { text: "No selling rate set", blocking: true };
+    if (l.qty < 0) return { text: "Quantity cannot be negative", blocking: true };
+    if (l.qty === 0) return { text: "Enter at least 1 unit (or remove item) to confirm bill", blocking: true };
+    const avail = available(m, d.id);
+    const projected = m.stock - l.qty;
+    if (m.stock <= 0) {
+      return { text: `Current stock is ${m.stock}. Billing allowed — new balance: ${projected}.`, blocking: false };
+    }
+    if (l.qty > m.stock) {
+      return { text: `Exceeds stock (${m.stock} available). Billing allowed — new balance: ${projected}.`, blocking: false };
+    }
+    if (l.qty > avail) {
+      return { text: `${reservedElsewhere(m.id, d.id)} unit(s) also in other open bills.`, blocking: false };
+    }
     return null;
   };
-  const blocking = (l: DraftLine, _d?: Draft) => {
+  const blocking = (l: DraftLine, d?: Draft) => {
     const m = byId.get(l.medicineId);
-    return !!meds.data && (!m || Number(m.rate) <= 0 || l.qty > m.stock);
+    if (!meds.data) return l.qty < 1;
+    if (!m || Number(m.rate) <= 0 || l.qty < 1) return true;
+    return !!d && false;
   };
   const totals = (d: Draft) => d.lines.reduce((a, l) => {
     const m = byId.get(l.medicineId);
@@ -163,7 +174,7 @@ export default function NewBillPage() {
 
   async function confirmBill(d: Draft) {
     if (!d.lines.length) return toast("Add at least one medicine.", "error");
-    if (d.lines.some((l) => blocking(l, d))) return toast("Fix the highlighted lines before confirming.", "error");
+    if (d.lines.some((l) => blocking(l, d))) return toast("Fix the highlighted lines (missing rate or zero quantity) before confirming.", "error");
     setSaving(d.id);
     try {
       const { data } = await api.post<{ bill: Bill; alerts: string[]; duplicate: boolean }>("/bills", {
@@ -174,12 +185,12 @@ export default function NewBillPage() {
       data.alerts.forEach((a) => toast(a, "warn"));
       setRecent((r) => [data.bill, ...r.filter((b) => b.id !== data.bill.id)].slice(0, 8));
       setDrafts((ds) => { const rest = ds.filter((x) => x.id !== d.id); return rest.length ? rest : [newDraft(d.no + 1)]; });
-      await meds.refetch(); // other open bills immediately see the reduced stock
+      await meds.refetch(); // other open bills immediately see the updated stock
       qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "medicines" });
     } catch (e) {
       const err = toApiError(e);
       toast(err.message, "error");
-      if (err.code === "INSUFFICIENT_STOCK" || err.code === "NO_RATE") meds.refetch();
+      if (err.code === "NO_RATE") meds.refetch();
     } finally {
       setSaving(null);
     }
@@ -249,10 +260,11 @@ export default function NewBillPage() {
                   <div className="absolute left-0 right-0 top-full z-10 mt-1.5 max-h-80 overflow-auto rounded-xl border border-line bg-white p-1 shadow-pop" role="listbox">
                     {matches.length ? matches.map((m, i) => {
                       const free = available(m);
-                      const bad = free <= 0 || Number(m.rate) <= 0;
+                      const noRate = Number(m.rate) <= 0;
+                      const lowOrNeg = m.stock <= 0 || free <= 0;
                       return (
                         <button key={m.id} role="option" aria-selected={i === hi} onMouseEnter={() => setHi(i)} onClick={() => add(m)}
-                          className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left ${i === hi ? "bg-accent-soft" : ""} ${bad ? "opacity-55" : ""}`}>
+                          className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left ${i === hi ? "bg-accent-soft" : ""} ${noRate ? "opacity-55" : ""}`}>
                           <span className="flex min-w-0 items-center gap-3">
                             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-500"><Icon name="pill" /></span>
                             <span className="min-w-0"><b className="block truncate text-[13.5px] text-ink">{m.name}</b>
@@ -260,8 +272,8 @@ export default function NewBillPage() {
                           </span>
                           <span className="text-right">
                             <b className="block text-[13.5px] text-ink tnum">{Number(m.rate) > 0 ? money(m.rate) : "No rate"}</b>
-                            <span className={`text-xs tnum ${free <= 0 ? "text-danger" : "text-muted"}`}>
-                              {m.stock <= 0 ? "Unavailable" : free < m.stock ? `${Math.max(0, free)} free · ${m.stock - free} in open bills` : `${m.stock} in stock`}
+                            <span className={`text-xs tnum ${lowOrNeg ? (m.stock < 0 ? "text-danger" : "text-warn") : "text-muted"}`}>
+                              {m.stock < 0 ? `${m.stock} in stock (negative)` : m.stock === 0 ? "0 in stock (can still bill)" : free < m.stock ? `${Math.max(0, free)} free · ${m.stock - free} in open bills` : `${m.stock} in stock`}
                             </span>
                           </span>
                         </button>
@@ -280,23 +292,32 @@ export default function NewBillPage() {
                       const m = byId.get(l.medicineId);
                       const issue = lineIssue(l, draft);
                       const block = blocking(l, draft);
+                      const avail = m ? available(m) : 0;
                       return (
-                        <tr key={l.medicineId} className={block ? "bg-danger-soft/50" : ""}>
+                        <tr key={l.medicineId} className={block ? "bg-danger-soft/50" : issue ? "bg-warn-soft/40" : ""}>
                           <td>
                             <div className="font-semibold text-ink">{m?.name ?? `Medicine #${l.medicineId}`}</div>
-                            <div className="text-xs text-muted">{m ? `${m.unit} · ${Math.max(0, available(m))} available` : "—"}</div>
-                            {issue && <div className={`mt-1 flex items-center gap-1 text-xs font-medium ${block ? "text-danger" : "text-warn"}`}>
-                              <Icon name="alert" className="h-3.5 w-3.5" />{issue}</div>}
+                            <div className="text-xs text-muted">
+                              {m ? (
+                                avail > 0
+                                  ? `${m.unit} · ${avail} available (suggested max)`
+                                  : `${m.unit} · Current stock: ${m.stock}`
+                              ) : "—"}
+                            </div>
+                            {issue && <div className={`mt-1 flex items-center gap-1 text-xs font-medium ${issue.blocking ? "text-danger" : "text-warn"}`}>
+                              <Icon name="alert" className="h-3.5 w-3.5" />{issue.text}</div>}
                           </td>
                           <td className="num">{m ? money(m.rate) : "—"}</td>
                           <td>
-                            <div className="mx-auto flex w-[128px] items-center rounded-lg border border-line-strong bg-white">
-                              <button className="grid h-8 w-8 place-items-center text-muted hover:text-ink disabled:opacity-40" disabled={l.qty <= 1}
+                            <div className="mx-auto flex w-[132px] items-center rounded-lg border border-line-strong bg-white">
+                              <button className="grid h-8 w-8 place-items-center text-muted hover:text-ink disabled:opacity-40" disabled={l.qty <= 0}
                                 onClick={() => setQty(l.medicineId, l.qty - 1)} aria-label="Decrease"><Icon name="minus" /></button>
                               <input className="h-8 w-full min-w-0 border-x border-line bg-transparent text-center text-[13.5px] font-semibold outline-none tnum"
-                                type="number" min={1} value={l.qty} onChange={(e) => setQty(l.medicineId, Number(e.target.value))}
+                                type="number" min={0} step={1} value={l.qty}
+                                onKeyDown={(e) => { if (e.key === "-" || e.key === "e" || e.key === "E") e.preventDefault(); }}
+                                onChange={(e) => setQty(l.medicineId, e.target.value)}
                                 aria-label={`Quantity of ${m?.name ?? l.medicineId}`} />
-                              <button className="grid h-8 w-8 place-items-center text-muted hover:text-ink disabled:opacity-40" disabled={!m || l.qty >= available(m)}
+                              <button className="grid h-8 w-8 place-items-center text-muted hover:text-ink disabled:opacity-40" disabled={!m}
                                 onClick={() => setQty(l.medicineId, l.qty + 1)} aria-label="Increase"><Icon name="plus" /></button>
                             </div>
                           </td>
@@ -347,9 +368,9 @@ export default function NewBillPage() {
               <button className="btn btn-primary btn-lg w-full" disabled={!!saving || !draft.lines.length || hasBlocking} onClick={() => confirmBill(draft)}>
                 <Icon name="check" />{saving === draft.id ? "Confirming…" : `Confirm Bill ${draft.no}`}
               </button>
-              {hasBlocking && <p className="mt-2 text-xs font-medium text-danger">Some items no longer match current stock — adjust them to continue.</p>}
+              {hasBlocking && <p className="mt-2 text-xs font-medium text-danger">Fix items with missing selling rate or zero quantity to confirm.</p>}
               <p className="mt-3 flex gap-2 text-[11.5px] leading-relaxed text-muted"><Icon name="shield" className="mt-0.5 h-3.5 w-3.5" />
-                Stock is re-checked and deducted in one secure transaction. Pressing twice never creates a duplicate bill.</p>
+                Billing continues even if stock is zero or negative — negative balances are preserved accurately in the ledger. Pressing twice never creates a duplicate bill.</p>
             </div>
           </section>
 

@@ -22,12 +22,16 @@ export interface Bill {
   reversal_reason: string | null; reversal_ref: string | null; items: BillItem[];
 }
 export interface Movement {
-  id: string; medicine_id: number; medicine_name: string; kind: string; qty_change: number; balance_after: number;
+  id: string; medicine_id: number; medicine_name: string; kind: string; qty_change: number;
+  previous_balance: number; balance_after: number; unit_cost: string | null; total_value: string | null;
+  transaction_date: string | null; source_id: string | null;
   reference: string; user_name: string; terminal: string; note: string | null; created_at: string;
 }
 export interface Adjustment {
-  id: string; request_no: string; medicine_id: number; medicine_name: string; kind: "add" | "remove" | "set_count" | "set_rate";
-  quantity: number | null; new_rate: string | null; reason: string; status: "pending" | "approved" | "rejected";
+  id: string; request_no: string; request_id: string | null; medicine_id: number; medicine_name: string;
+  kind: "add" | "remove" | "set_count" | "set_rate";
+  quantity: number | null; new_rate: string | null; unit_cost: string | null; stock_update_date: string | null;
+  reason: string; status: "pending" | "approved" | "rejected";
   requested_by_id: string; requested_by_name: string; requested_at: string; stock_at_request: number; rate_at_request: string;
   decided_by_name: string | null; decided_at: string | null; decision_note: string | null; channel: string;
 }
@@ -60,6 +64,69 @@ export interface ReportItem { medicine_id: number; medicine_name: string; unit: 
 export interface Report {
   period: string; start: string; end: string; bills: number; reversed_bills: number; distinct_medicines: number; units: number;
   total: string; items: ReportItem[]; source: Source;
+}
+export interface SalesDateRow {
+  date: string; bills: number; reversed_bills: number; units: number; total: string; items: ReportItem[];
+}
+export interface SalesMonthRow {
+  month: number; label: string; start: string; end: string; bills: number; reversed_bills: number;
+  units: number; total: string; medicine_totals: ReportItem[]; dates: SalesDateRow[];
+}
+export interface SalesYearlyReport {
+  report: "sales_yearly"; year: number; start: string; end: string; bills: number; reversed_bills: number;
+  distinct_medicines: number; units: number; total: string; medicine_totals: ReportItem[];
+  months: SalesMonthRow[]; source: Source;
+}
+export interface SalesMonthlyReport {
+  report: "sales_monthly"; year: number; month: number; label: string; start: string; end: string;
+  bills: number; reversed_bills: number; distinct_medicines: number; units: number; total: string;
+  medicine_totals: ReportItem[]; dates: SalesDateRow[]; source: Source;
+}
+export interface PurchaseMedTotal {
+  medicine_id: number; medicine_name: string; unit: string; qty: number; transactions: number;
+  avg_rate: string | null; total_value: string | null; has_unvalued: boolean; current_stock: number | null;
+}
+export interface PurchaseTxnItem {
+  id: string; medicine_id: number; medicine_name: string; unit: string; qty: number;
+  unit_cost: string | null; total_value: string | null; reference: string; source_id: string | null;
+  user_name: string; note: string | null; transaction_date: string;
+}
+export interface PurchaseDateRow {
+  date: string; transactions: number; units: number; total: string; has_unvalued: boolean;
+  medicine_totals: PurchaseMedTotal[]; items: PurchaseTxnItem[];
+}
+export interface PurchaseMonthRow {
+  month: number; label: string; start: string; end: string; transactions: number; units: number;
+  total: string; has_unvalued: boolean; medicine_totals: PurchaseMedTotal[]; dates: PurchaseDateRow[];
+}
+export interface PurchasesYearlyReport {
+  report: "purchases_yearly"; year: number; start: string; end: string; transactions: number;
+  distinct_medicines: number; units: number; total: string; has_unvalued: boolean;
+  medicine_totals: PurchaseMedTotal[]; months: PurchaseMonthRow[]; source: Source;
+}
+export interface PurchasesMonthlyReport {
+  report: "purchases_monthly"; year: number; month: number; label: string; start: string; end: string;
+  transactions: number; distinct_medicines: number; units: number; total: string; has_unvalued: boolean;
+  medicine_totals: PurchaseMedTotal[]; dates: PurchaseDateRow[]; source: Source;
+}
+export interface StockLedgerSummaryRow {
+  medicine_id: number; medicine_name: string; unit: string; opening_stock: number; purchases: number;
+  sales: number; reversals: number; adjustments: number; opening_added: number; net_adjustments: number;
+  transactions: number; closing_stock: number; current_stock: number;
+}
+export interface StockLedgerEntry {
+  id: string; transaction_date: string; created_at: string | null; medicine_id: number; medicine_name: string;
+  unit: string; kind: string; transaction_type: string; qty_change: number; previous_balance: number;
+  running_balance: number; recorded_previous_balance: number | null; recorded_balance_after: number;
+  unit_cost: string | null; total_value: string | null; reference: string; source_id: string | null;
+  user_name: string; terminal: string; note: string | null;
+}
+export interface StockLedgerReport {
+  report: "stock_ledger"; start: string; end: string; medicine_id: number | null;
+  medicine: { id: number; code: number; name: string; unit: string; stock: number } | null;
+  opening_stock: number; purchases: number; sales: number; reversals: number; adjustments: number;
+  opening_added: number; net_adjustments: number; closing_stock: number;
+  summaries: StockLedgerSummaryRow[]; entries: StockLedgerEntry[]; source: Source;
 }
 export interface Dashboard {
   date: string; sales: string; bills: number; units: number; low_stock: number; out_of_stock: number; medicines: number;

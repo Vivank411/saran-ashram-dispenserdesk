@@ -55,21 +55,23 @@ def test_3_stock_deduction_across_terminals(env):
         assert stock(h, PARACETAMOL) == 5293
 
 
-def test_8_concurrent_stock_deduction_sequential_guard_and_rollback(env):
+def test_8_negative_stock_allowed_and_atomic_rollback(env):
     with env.hdb() as h:
         h.get(Medicine, PARACETAMOL).stock = 5
         h.commit()
     a, b = env.login_hospital("biller", "PC-1"), env.login_hospital("biller", "PC-2")
     assert a.post("/api/bills", json=new_bill([(PARACETAMOL, 4)])).status_code == 200
     r = b.post("/api/bills", json=new_bill([(PARACETAMOL, 3)]))
-    assert r.status_code == 409 and r.json()["error"]["code"] == "INSUFFICIENT_STOCK"
-    before = None
+    assert r.status_code == 200, r.text
+    with env.hdb() as h:
+        assert stock(h, PARACETAMOL) == -2  # negative balance preserved, never clamped to 0
+    # Atomic rollback: valid item paired with a NO_RATE medicine must NOT be deducted.
     with env.hdb() as h:
         before = stock(h, NIMESULIDE)
-    r = b.post("/api/bills", json=new_bill([(NIMESULIDE, 1), (PARACETAMOL, 2)]))
-    assert r.status_code == 409
+    r = b.post("/api/bills", json=new_bill([(NIMESULIDE, 2), (130, 1)]))  # 130 has rate 0
+    assert r.status_code == 409 and r.json()["error"]["code"] == "NO_RATE"
     with env.hdb() as h:
-        assert stock(h, PARACETAMOL) == 1
+        assert stock(h, PARACETAMOL) == -2
         assert stock(h, NIMESULIDE) == before  # whole transaction rolled back
 
 
@@ -88,9 +90,9 @@ def test_8b_true_parallel_deduction(env):
     threads = [threading.Thread(target=worker, args=(c,)) for c in clients]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    assert results.count(200) == 7 and results.count(409) == 3
+    assert results.count(200) == 10
     with env.hdb() as h:
-        assert stock(h, PARACETAMOL) == 1
+        assert stock(h, PARACETAMOL) == -20
 
 
 def test_9_bill_reversal_restores_stock(env):
@@ -160,9 +162,11 @@ def test_terminal_defaults_to_computer_address(env):
     assert bill["terminal"] == "testclient" and tok["session"]["terminal"] == "testclient"
 
 
-def test_zero_rate_and_out_of_stock_rejected(env):
+def test_zero_rate_rejected_and_zero_stock_billing_allowed(env):
     c = env.login_hospital("biller")
     r = c.post("/api/bills", json=new_bill([(130, 1)]))  # SYP MEFTAL rate 0
     assert r.status_code == 409 and r.json()["error"]["code"] == "NO_RATE"
-    r = c.post("/api/bills", json=new_bill([(15, 1)]))  # AQUASOL A stock 0
-    assert r.json()["error"]["code"] == "INSUFFICIENT_STOCK"
+    r = c.post("/api/bills", json=new_bill([(15, 3)]))  # AQUASOL A stock 0
+    assert r.status_code == 200, r.text
+    with env.hdb() as h:
+        assert stock(h, 15) == -3
