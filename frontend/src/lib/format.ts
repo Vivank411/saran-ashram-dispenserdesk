@@ -37,18 +37,32 @@ export async function downloadReport(params: Record<string, string | number | un
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== "") clean[k] = v;
   }
-  const res = await api.get("/reports/export", { params: clean, responseType: "blob" });
-  const disposition = String(res.headers?.["content-disposition"] || "");
-  const match = disposition.match(/filename="?([^"]+)"?/i);
-  const filename = match?.[1] || fallbackName;
-  const blobUrl = window.URL.createObjectURL(new Blob([res.data], { type: res.headers?.["content-type"] || "application/octet-stream" }));
-  const link = document.createElement("a");
-  link.href = blobUrl;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1500);
+  try {
+    const res = await api.get("/reports/export", { params: clean, responseType: "blob" });
+    const disposition = String(res.headers?.["content-disposition"] || "");
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    const filename = match?.[1] || fallbackName;
+    const blobUrl = window.URL.createObjectURL(new Blob([res.data], { type: res.headers?.["content-type"] || "application/octet-stream" }));
+    const link = document.createElement("a");
+    link.href = blobUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1500);
+  } catch (err: unknown) {
+    const resp = (err as { response?: { status?: number; data?: unknown } })?.response;
+    if (resp?.data instanceof Blob) {
+      const txt = await resp.data.text();
+      try {
+        const parsed = JSON.parse(txt) as { error?: { message?: string }; detail?: string };
+        throw new Error(parsed.error?.message || parsed.detail || `Export failed (HTTP ${resp.status})`);
+      } catch (e) {
+        if (e instanceof Error && e.message && !e.message.startsWith("Unexpected")) throw e;
+      }
+    }
+    throw new Error(resp?.status ? `Export failed (HTTP ${resp.status}). Make sure the backend server is updated.` : "Export failed. Check server connection.");
+  }
 }
 
 export function downloadCSV(rows: (string | number)[][], name: string) {

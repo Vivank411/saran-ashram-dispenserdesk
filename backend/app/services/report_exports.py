@@ -5,23 +5,20 @@ from datetime import datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-
 CENT = Decimal("0.01")
 
-TEAL = colors.HexColor("#0f766e")
-TEAL_LIGHT = colors.HexColor("#f0fdfa")
-NAVY = colors.HexColor("#0f172a")
-SLATE_LINE = colors.HexColor("#cbd5e1")
-SLATE_BG = colors.HexColor("#f1f5f9")
-SLATE_ALT = colors.HexColor("#f8fafc")
-TEXT_MUTED = colors.HexColor("#475569")
-RED_TEXT = colors.HexColor("#b91c1c")
-GREEN_TEXT = colors.HexColor("#15803d")
+
+def _pdf_palette():
+    from reportlab.lib import colors
+    return {
+        "teal": colors.HexColor("#0f766e"),
+        "teal_light": colors.HexColor("#f0fdfa"),
+        "navy": colors.HexColor("#0f172a"),
+        "slate_line": colors.HexColor("#cbd5e1"),
+        "slate_alt": colors.HexColor("#f8fafc"),
+        "text_muted": colors.HexColor("#475569"),
+        "white": colors.white,
+    }
 
 
 def _rs(value: str | int | float | Decimal | None) -> str:
@@ -54,6 +51,12 @@ def _generated_stamp(tz_name: str) -> str:
 
 def _build_pdf(hospital_name: str, title: str, period_label: str, tz_name: str,
                elements_builder, is_landscape: bool = False) -> bytes:
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+    pal = _pdf_palette()
     buf = io.BytesIO()
     pagesize = landscape(A4) if is_landscape else A4
     doc = SimpleDocTemplate(
@@ -63,24 +66,24 @@ def _build_pdf(hospital_name: str, title: str, period_label: str, tz_name: str,
         author=hospital_name,
     )
     styles = getSampleStyleSheet()
-    s_hosp = ParagraphStyle("Hosp", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=15, textColor=NAVY, spaceAfter=1, leading=18)
-    s_title = ParagraphStyle("RepTitle", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=11.5, textColor=TEAL, spaceAfter=2, leading=14)
-    s_meta = ParagraphStyle("Meta", parent=styles["Normal"], fontName="Helvetica", fontSize=8.5, textColor=TEXT_MUTED, spaceAfter=8)
-    s_sec = ParagraphStyle("Sec", parent=styles["Heading3"], fontName="Helvetica-Bold", fontSize=9.5, textColor=NAVY, spaceBefore=9, spaceAfter=3, leading=12)
-    s_sub = ParagraphStyle("Sub", parent=styles["Heading4"], fontName="Helvetica-Bold", fontSize=8.5, textColor=TEAL, spaceBefore=5, spaceAfter=2, leading=10)
-    s_note = ParagraphStyle("Note", parent=styles["Normal"], fontName="Helvetica-Oblique", fontSize=7.5, textColor=TEXT_MUTED, spaceBefore=4, spaceAfter=4)
+    s_hosp = ParagraphStyle("Hosp", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=15, textColor=pal["navy"], spaceAfter=1, leading=18)
+    s_title = ParagraphStyle("RepTitle", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=11.5, textColor=pal["teal"], spaceAfter=2, leading=14)
+    s_meta = ParagraphStyle("Meta", parent=styles["Normal"], fontName="Helvetica", fontSize=8.5, textColor=pal["text_muted"], spaceAfter=8)
+    s_sec = ParagraphStyle("Sec", parent=styles["Heading3"], fontName="Helvetica-Bold", fontSize=9.5, textColor=pal["navy"], spaceBefore=9, spaceAfter=3, leading=12)
+    s_sub = ParagraphStyle("Sub", parent=styles["Heading4"], fontName="Helvetica-Bold", fontSize=8.5, textColor=pal["teal"], spaceBefore=5, spaceAfter=2, leading=10)
+    s_note = ParagraphStyle("Note", parent=styles["Normal"], fontName="Helvetica-Oblique", fontSize=7.5, textColor=pal["text_muted"], spaceBefore=4, spaceAfter=4)
 
     story = [
         Paragraph(hospital_name.upper(), s_hosp),
         Paragraph(title, s_title),
         Paragraph(f"Reporting Period: <b>{period_label}</b> &nbsp;&nbsp;|&nbsp;&nbsp; Generated: {_generated_stamp(tz_name)}", s_meta),
     ]
-    elements_builder(story, doc.width, s_sec, s_sub, s_note)
+    elements_builder(story, doc.width, s_sec, s_sub, s_note, Paragraph, Spacer, pal)
 
     def _footer(canvas, doc_obj):
         canvas.saveState()
         canvas.setFont("Helvetica", 7.5)
-        canvas.setFillColor(TEXT_MUTED)
+        canvas.setFillColor(pal["text_muted"])
         canvas.drawString(12 * mm, 8 * mm, f"{hospital_name} · Official Dispensary Record")
         canvas.drawRightString(pagesize[0] - 12 * mm, 8 * mm, f"Page {doc_obj.page}")
         canvas.restoreState()
@@ -89,18 +92,22 @@ def _build_pdf(hospital_name: str, title: str, period_label: str, tz_name: str,
     return buf.getvalue()
 
 
-def _styled_table(data: list[list], col_widths, right_cols: set[int], header_bg=TEAL,
-                  subtotal_rows: set[int] | None = None, font_size: float = 7.8) -> Table:
+def _styled_table(data: list[list], col_widths, right_cols: set[int], header_bg=None,
+                  subtotal_rows: set[int] | None = None, font_size: float = 7.8):
+    from reportlab.platypus import Table, TableStyle
+
+    pal = _pdf_palette()
+    hdr_bg = header_bg if header_bg is not None else pal["teal"]
     tbl = Table(data, colWidths=col_widths, repeatRows=1)
     cmds = [
-        ("BACKGROUND", (0, 0), (-1, 0), header_bg),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("BACKGROUND", (0, 0), (-1, 0), hdr_bg),
+        ("TEXTCOLOR", (0, 0), (-1, 0), pal["white"]),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, 0), font_size),
         ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
         ("FONTSIZE", (0, 1), (-1, -1), font_size),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("GRID", (0, 0), (-1, -1), 0.35, SLATE_LINE),
+        ("GRID", (0, 0), (-1, -1), 0.35, pal["slate_line"]),
         ("TOPPADDING", (0, 0), (-1, -1), 3.5),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
         ("LEFTPADDING", (0, 0), (-1, -1), 4),
@@ -110,11 +117,11 @@ def _styled_table(data: list[list], col_widths, right_cols: set[int], header_bg=
         cmds.append(("ALIGN", (c, 0), (c, -1), "RIGHT"))
     for r in range(1, len(data)):
         if r % 2 == 0:
-            cmds.append(("BACKGROUND", (0, r), (-1, r), SLATE_ALT))
+            cmds.append(("BACKGROUND", (0, r), (-1, r), pal["slate_alt"]))
     for r in (subtotal_rows or set()):
-        cmds.append(("BACKGROUND", (0, r), (-1, r), TEAL_LIGHT))
+        cmds.append(("BACKGROUND", (0, r), (-1, r), pal["teal_light"]))
         cmds.append(("FONTNAME", (0, r), (-1, r), "Helvetica-Bold"))
-        cmds.append(("TEXTCOLOR", (0, r), (-1, r), NAVY))
+        cmds.append(("TEXTCOLOR", (0, r), (-1, r), pal["navy"]))
     tbl.setStyle(TableStyle(cmds))
     return tbl
 
@@ -166,13 +173,13 @@ def export_sales_yearly_csv(data: dict, hospital_name: str, tz_name: str) -> byt
 
 
 def export_sales_yearly_pdf(data: dict, hospital_name: str, tz_name: str) -> bytes:
-    def build(story, w, s_sec, s_sub, s_note):
+    def build(story, w, s_sec, s_sub, s_note, Paragraph, Spacer, pal):
         story.append(Paragraph("Annual Summary (Confirmed Bills Only)", s_sec))
         summary = [
             ["Confirmed Bills", "Reversed (Excl.)", "Distinct Medicines", "Total Units Sold", "Total Sales Value"],
             [str(data["bills"]), str(data["reversed_bills"]), str(data["distinct_medicines"]), str(data["units"]), _rs(data["total"])],
         ]
-        story.append(_styled_table(summary, [w * 0.2] * 5, {0, 1, 2, 3, 4}, header_bg=NAVY, subtotal_rows={1}))
+        story.append(_styled_table(summary, [w * 0.2] * 5, {0, 1, 2, 3, 4}, header_bg=pal["navy"], subtotal_rows={1}))
 
         story.append(Paragraph("Month-wise Summary (All 12 Months)", s_sec))
         m_rows = [["Month", "Bills", "Reversed", "Units Sold", "Sales Value"]]
@@ -250,13 +257,13 @@ def export_sales_monthly_csv(data: dict, hospital_name: str, tz_name: str) -> by
 
 
 def export_sales_monthly_pdf(data: dict, hospital_name: str, tz_name: str) -> bytes:
-    def build(story, w, s_sec, s_sub, s_note):
+    def build(story, w, s_sec, s_sub, s_note, Paragraph, Spacer, pal):
         story.append(Paragraph("Monthly Summary (Confirmed Bills Only)", s_sec))
         summary = [
             ["Confirmed Bills", "Reversed (Excl.)", "Distinct Medicines", "Total Units Sold", "Total Sales Value"],
             [str(data["bills"]), str(data["reversed_bills"]), str(data["distinct_medicines"]), str(data["units"]), _rs(data["total"])],
         ]
-        story.append(_styled_table(summary, [w * 0.2] * 5, {0, 1, 2, 3, 4}, header_bg=NAVY, subtotal_rows={1}))
+        story.append(_styled_table(summary, [w * 0.2] * 5, {0, 1, 2, 3, 4}, header_bg=pal["navy"], subtotal_rows={1}))
 
         story.append(Paragraph("Date-wise Sales (All Dates of Month)", s_sec))
         d_rows = [["Date", "Bills", "Medicine", "Unit", "Qty", "Amount"]]
@@ -333,13 +340,13 @@ def export_purchases_yearly_csv(data: dict, hospital_name: str, tz_name: str) ->
 
 
 def export_purchases_yearly_pdf(data: dict, hospital_name: str, tz_name: str) -> bytes:
-    def build(story, w, s_sec, s_sub, s_note):
+    def build(story, w, s_sec, s_sub, s_note, Paragraph, Spacer, pal):
         story.append(Paragraph("Annual Purchase Summary (Purchase/Receipt Transactions Only)", s_sec))
         summary = [
             ["Purchase Transactions", "Distinct Medicines", "Total Units Purchased", "Total Purchase Value"],
             [str(data["transactions"]), str(data["distinct_medicines"]), str(data["units"]), _rs(data["total"])],
         ]
-        story.append(_styled_table(summary, [w * 0.25] * 4, {0, 1, 2, 3}, header_bg=NAVY, subtotal_rows={1}))
+        story.append(_styled_table(summary, [w * 0.25] * 4, {0, 1, 2, 3}, header_bg=pal["navy"], subtotal_rows={1}))
 
         story.append(Paragraph("Month-wise Purchase Summary (All 12 Months)", s_sec))
         m_rows = [["Month", "Transactions", "Units Purchased", "Purchase Value"]]
@@ -417,13 +424,13 @@ def export_purchases_monthly_csv(data: dict, hospital_name: str, tz_name: str) -
 
 
 def export_purchases_monthly_pdf(data: dict, hospital_name: str, tz_name: str) -> bytes:
-    def build(story, w, s_sec, s_sub, s_note):
+    def build(story, w, s_sec, s_sub, s_note, Paragraph, Spacer, pal):
         story.append(Paragraph("Monthly Purchase Summary (Purchase/Receipt Transactions Only)", s_sec))
         summary = [
             ["Purchase Transactions", "Distinct Medicines", "Total Units Purchased", "Total Purchase Value"],
             [str(data["transactions"]), str(data["distinct_medicines"]), str(data["units"]), _rs(data["total"])],
         ]
-        story.append(_styled_table(summary, [w * 0.25] * 4, {0, 1, 2, 3}, header_bg=NAVY, subtotal_rows={1}))
+        story.append(_styled_table(summary, [w * 0.25] * 4, {0, 1, 2, 3}, header_bg=pal["navy"], subtotal_rows={1}))
 
         story.append(Paragraph("Date-wise Purchases (All Dates of Month)", s_sec))
         d_rows = [["Date", "Medicine", "Reference", "Qty", "Rate", "Value"]]
@@ -495,14 +502,14 @@ def export_stock_ledger_csv(data: dict, hospital_name: str, tz_name: str) -> byt
 def export_stock_ledger_pdf(data: dict, hospital_name: str, tz_name: str) -> bytes:
     scope = f"{data['medicine']['name']} (Code {data['medicine']['code']})" if data["medicine"] else "All Medicines"
 
-    def build(story, w, s_sec, s_sub, s_note):
+    def build(story, w, s_sec, s_sub, s_note, Paragraph, Spacer, pal):
         story.append(Paragraph(f"Stock Reconciliation Summary — {scope}", s_sec))
         summary = [
             ["Opening Stock", "Purchases (+)", "Sales (-)", "Reversals (+)", "Adjustments", "Closing Stock"],
             [str(data["opening_stock"]), str(data["purchases"]), str(data["sales"]),
              str(data["reversals"]), _qty_signed(data["adjustments"] + data["opening_added"]), str(data["closing_stock"])],
         ]
-        story.append(_styled_table(summary, [w / 6] * 6, {0, 1, 2, 3, 4, 5}, header_bg=NAVY, subtotal_rows={1}))
+        story.append(_styled_table(summary, [w / 6] * 6, {0, 1, 2, 3, 4, 5}, header_bg=pal["navy"], subtotal_rows={1}))
 
         if not data["medicine"] and data["summaries"]:
             story.append(Paragraph("Medicine-wise Summary", s_sec))

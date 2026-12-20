@@ -12,7 +12,7 @@ import type {
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toasts";
 import { Notice, PageHeader, Panel, SourceBadge, Stat, Table, Tabs } from "../components/ui";
-import { downloadReport, fmtDate, money, todayISO } from "../lib/format";
+import { downloadCSV, downloadReport, fmtDate, money, todayISO } from "../lib/format";
 import { useGet, useStatus } from "../lib/hooks";
 
 type Section = "sales_yearly" | "sales_monthly" | "sales_daily" | "purchases" | "ledger";
@@ -119,6 +119,19 @@ export default function ReportsPage() {
               : monthlyPurchases.data?.source
             : ledger.data?.source;
 
+  const activeError =
+    section === "sales_yearly"
+      ? yearlySales.error
+      : section === "sales_monthly"
+        ? monthlySales.error
+        : section === "sales_daily"
+          ? dailySales.error
+          : section === "purchases"
+            ? purchasePeriod === "yearly"
+              ? yearlyPurchases.error
+              : monthlyPurchases.error
+            : ledger.error;
+
   function toggleMonth(m: number) {
     setOpenMonths((prev) => ({ ...prev, [m]: !prev[m] }));
   }
@@ -177,10 +190,28 @@ export default function ReportsPage() {
 
     setExporting(fmt);
     try {
+      if (fmt === "csv" && section === "sales_daily" && dg) {
+        downloadCSV(
+          [
+            [status?.hospital_name ?? "Hospital Dispensary"],
+            ["Report", "Daily Sales Report"],
+            ["Date", dg.start],
+            ["Bills", dg.bills, "Reversed (Excluded)", dg.reversed_bills, "Total Units", dg.units, "Total Sales (Rs.)", dg.total],
+            [],
+            ["Medicine", "Unit", "Quantity Sold", "Current Stock", "Sales Value (Rs.)"],
+            ...dg.items.map((i) => [i.medicine_name, i.unit, i.qty, i.current_stock ?? "", i.amount]),
+            ["TOTAL", "", dg.units, "", dg.total],
+          ],
+          `daily-sales-report-${day}.csv`,
+        );
+        toast("CSV report downloaded.");
+        return;
+      }
       await downloadReport({ report: reportKey, format: fmt, ...params }, fallback);
       toast(`${fmt.toUpperCase()} report downloaded.`);
-    } catch {
-      toast(`Failed to download ${fmt.toUpperCase()} report.`, "error");
+    } catch (e) {
+      const msg = e instanceof Error && e.message ? e.message : `Failed to download ${fmt.toUpperCase()} report.`;
+      toast(msg, "error");
     } finally {
       setExporting(null);
     }
@@ -230,6 +261,14 @@ export default function ReportsPage() {
           ]}
         />
       </div>
+
+      {activeError && (
+        <div className="mb-5">
+          <Notice tone="error">
+            <b>Could not load report data from the server.</b> The backend API returned an error (if it says 404 / Not Found, make sure the latest backend code is deployed on Render with <code>alembic upgrade head</code>).
+          </Notice>
+        </div>
+      )}
 
       {/* ================================================================ */}
       {/* 1. YEARLY SALES (Year -> Month -> Date -> Medicine)              */}
